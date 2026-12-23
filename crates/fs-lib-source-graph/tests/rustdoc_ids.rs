@@ -117,3 +117,37 @@ fn a_name_that_is_not_an_identifier_never_becomes_a_path_segment() {
         assert_eq!(graph.items.len(), 2, "{good}");
     }
 }
+
+#[test]
+fn a_path_of_another_crate_with_a_segment_that_is_no_identifier_is_dropped_and_named() {
+    let imp = r#""2":{"name":null,"crate_id":0,"inner":{"impl":{"trait":{"id":99},"for":{"resolved_path":{"id":1}},"is_synthetic":false,"blanket_impl":null}}}"#;
+    for bad in [
+        r#"["other","a::b"]"#,
+        r#"["other",""]"#,
+        r#"["other","x y"]"#,
+        r#"["other","\u202e"]"#,
+        "[]",
+    ] {
+        let paths = format!(r#""99":{{"path":{bad}}}"#);
+        let graph = read(file(&format!("{ROOT},{TYPE},{imp}"), &paths).as_bytes()).expect("graph");
+        assert!(
+            graph
+                .edges
+                .iter()
+                .all(|e| e.kind != fs_lib_source_graph::EdgeKind::Implements),
+            "{bad}"
+        );
+        assert_eq!(graph.dropped.len(), 1, "{bad}");
+        assert_eq!(graph.dropped[0].what, "outside path");
+        assert!(!graph.dropped[0].name.contains('\u{202e}'), "{bad}");
+    }
+    let good = read(
+        file(
+            &format!("{ROOT},{TYPE},{imp}"),
+            r#""99":{"path":["other","Trait"]}"#,
+        )
+        .as_bytes(),
+    )
+    .expect("graph");
+    assert_eq!(good.dropped, []);
+}

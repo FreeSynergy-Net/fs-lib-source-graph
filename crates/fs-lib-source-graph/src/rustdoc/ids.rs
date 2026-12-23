@@ -6,6 +6,16 @@ use super::raw::Item;
 use crate::item::ItemKind;
 use crate::limits::Refused;
 
+/// What an id resolves to.
+pub(super) enum Found {
+    /// A path that is safe to put in an answer.
+    Path(String),
+    /// The file does not define the id.
+    Unknown,
+    /// A path of another crate with a segment that is not an identifier (cleaned text, for the `dropped` list).
+    Hostile(String),
+}
+
 /// The id a key names. Only the canonical spelling counts: `1`, never `01` or `+1`, which would name the same item twice.
 pub(super) fn id_of(key: &str) -> Result<u32, Refused> {
     let not = || Refused::NotRustdoc {

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use super::ids::{by_id, is_identifier, kind_of};
+use super::ids::{Found, by_id, is_identifier, kind_of};
 use super::raw::{Doc, Item, Summary, Visibility};
 use crate::item::{Dropped, EdgeKind, ItemEdge, ItemGraph, ItemKind, ItemNode};
 use crate::limits::{Limits, Refused};
@@ -186,13 +186,14 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The path of an id: a local item by the walk, an item of another crate by the file's `paths`.
-    fn path_of(&self, id: u32) -> Result<Option<String>, Refused> {
+    /// The path of an id: a local item by the walk, an item of another crate by the file's `paths`. A segment of another crate's
+    /// path that is not an identifier is [`Found::Hostile`] (it could shape the text of a tie), never a path.
+    fn path_of(&self, id: u32) -> Result<Found, Refused> {
         if let Some(local) = self.local.get(&id) {
-            return Ok(Some(local.clone()));
+            return Ok(Found::Path(local.clone()));
         }
         let Some(summary) = self.summaries.get(&id) else {
-            return Ok(None);
+            return Ok(Found::Unknown);
         };
         let joined = summary
             .path
@@ -200,7 +201,25 @@ impl<'a> Reader<'a> {
             .map(|s| clean(s, self.limits.text_bytes))
             .collect::<Vec<_>>()
             .join("::");
-        self.within(joined).map(Some)
+        let plain = !summary.path.is_empty()
+            && summary
+                .path
+                .iter()
+                .all(|s| is_identifier(s, self.limits.text_bytes));
+        let joined = self.within(joined)?;
+        Ok(if plain {
+            Found::Path(joined)
+        } else {
+            Found::Hostile(joined)
+        })
+    }
+
+    /// What an outside path looked like when it was refused, named in the answer.
+    fn drop_outside(&mut self, name: String) {
+        self.out.dropped.push(Dropped {
+            what: "outside path",
+            name,
+        });
     }
 
     /// `implements` and `supertrait` ties; run after the walk, so every local path is known.
@@ -215,14 +234,15 @@ impl<'a> Reader<'a> {
                         continue;
                     };
                     match self.path_of(bound.target.id)? {
-                        Some(to) => self.tie(ItemEdge {
+                        Found::Hostile(name) => self.drop_outside(name),
+                        Found::Path(to) => self.tie(ItemEdge {
                             from: from.clone(),
                             to,
                             kind: EdgeKind::Supertrait,
                             file: None,
                             line: None,
                         })?,
-                        None => self.unknown += 1,
+                        Found::Unknown => self.unknown += 1,
                     }
                 }
             }
@@ -235,9 +255,16 @@ impl<'a> Reader<'a> {
             if imp.is_synthetic || imp.blanket.is_some() || item.crate_id != 0 {
                 continue;
             }
-            let (Some(from), Some(to)) = (self.path_of(target.id)?, self.path_of(tr.id)?) else {
-                self.unknown += 1;
-                continue;
+            let (from, to) = match (self.path_of(target.id)?, self.path_of(tr.id)?) {
+                (Found::Path(from), Found::Path(to)) => (from, to),
+                (Found::Hostile(name), _) | (_, Found::Hostile(name)) => {
+                    self.drop_outside(name);
+                    continue;
+                }
+                _ => {
+                    self.unknown += 1;
+                    continue;
+                }
             };
             let (file, line) = self.place(item);
             self.tie(ItemEdge {
