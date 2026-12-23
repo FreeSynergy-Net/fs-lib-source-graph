@@ -17,6 +17,8 @@ pub(super) struct Reader<'a> {
     /// Local items by id: the path the walk gave them.
     local: HashMap<u32, String>,
     unknown: usize,
+    /// Entries that did not fit into `dropped` (see `Limits::dropped`).
+    unlisted: usize,
     out: ItemGraph,
 }
 
@@ -29,6 +31,7 @@ impl<'a> Reader<'a> {
             summaries: by_id(&doc.paths.0, "an id has two paths")?,
             local: HashMap::new(),
             unknown: 0,
+            unlisted: 0,
             out: ItemGraph::default(),
         })
     }
@@ -56,6 +59,13 @@ impl<'a> Reader<'a> {
         if self.unknown > 0 {
             return Err(Refused::UnknownIds {
                 count: self.unknown,
+            });
+        }
+        if self.unlisted > 0 {
+            let more = format!("{} more", self.unlisted);
+            self.out.dropped.push(Dropped {
+                what: "not listed",
+                name: more,
             });
         }
         self.out.items.sort_by(|a, b| a.path.cmp(&b.path));
@@ -126,10 +136,7 @@ impl<'a> Reader<'a> {
                 };
                 if !is_identifier(name, self.limits.text_bytes) {
                     let name = clean(name, self.limits.text_bytes);
-                    self.out.dropped.push(Dropped {
-                        what: "item name",
-                        name,
-                    });
+                    self.note("item name", name);
                     continue;
                 }
                 let child_path = self.within(format!("{path}::{name}"))?;
@@ -178,10 +185,7 @@ impl<'a> Reader<'a> {
             (Some(span.filename.clone()), Some(span.begin.0))
         } else {
             let name = clean(&span.filename, self.limits.text_bytes);
-            self.out.dropped.push(Dropped {
-                what: "span path",
-                name,
-            });
+            self.note("span path", name);
             (None, None)
         }
     }
@@ -214,12 +218,19 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// Says what was left out of the answer; at most `Limits::dropped` entries are kept, the rest is only counted (one last
+    /// entry says how many), so a hostile file cannot make the answer as big as itself.
+    fn note(&mut self, what: &'static str, name: String) {
+        if self.out.dropped.len() < self.limits.dropped {
+            self.out.dropped.push(Dropped { what, name });
+        } else {
+            self.unlisted += 1;
+        }
+    }
+
     /// What an outside path looked like when it was refused, named in the answer.
     fn drop_outside(&mut self, name: String) {
-        self.out.dropped.push(Dropped {
-            what: "outside path",
-            name,
-        });
+        self.note("outside path", name);
     }
 
     /// `implements` and `supertrait` ties; run after the walk, so every local path is known.

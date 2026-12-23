@@ -25,6 +25,8 @@ pub struct Limits {
     pub text_bytes: usize,
     /// Features of one crate.
     pub features: usize,
+    /// Entries of the `dropped` list of one answer (the rest is counted in one last entry).
+    pub dropped: usize,
 }
 
 impl Default for Limits {
@@ -40,6 +42,7 @@ impl Default for Limits {
             edges: 100_000,
             text_bytes: 256,
             features: 1_000,
+            dropped: 100,
         }
     }
 }

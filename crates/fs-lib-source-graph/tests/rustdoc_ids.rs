@@ -151,3 +151,40 @@ fn a_path_of_another_crate_with_a_segment_that_is_no_identifier_is_dropped_and_n
     .expect("graph");
     assert_eq!(good.dropped, []);
 }
+
+#[test]
+fn the_dropped_list_is_bounded_and_says_how_many_more() {
+    let mut items = vec![ROOT.replace(
+        "[1]",
+        &format!(
+                "[{}]",
+                (1..=50)
+                    .map(|n| n.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+    )];
+    for n in 1..=50 {
+        items.push(format!(
+            r#""{n}":{{"name":"a::b{n}","crate_id":0,"inner":{{"struct":{{}}}}}}"#
+        ));
+    }
+    let limits = Limits {
+        dropped: 10,
+        ..Limits::default()
+    };
+    let graph =
+        fs_lib_source_graph::read_rustdoc(file(&items.join(","), "").as_bytes(), FORMATS, &limits)
+            .expect("graph");
+    assert_eq!(graph.dropped.len(), 11, "ten kept and one last entry");
+    assert_eq!(
+        (graph.dropped[10].what, graph.dropped[10].name.as_str()),
+        ("not listed", "40 more")
+    );
+    let all = read(file(&items.join(","), "").as_bytes()).expect("graph");
+    assert_eq!(
+        all.dropped.len(),
+        50,
+        "under the default limit nothing is cut"
+    );
+}
