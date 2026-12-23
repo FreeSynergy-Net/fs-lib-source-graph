@@ -148,17 +148,49 @@ fn the_limits_on_manifests_edges_and_features_are_named() {
             b"[package]\nname = \"a\"\n[dependencies]\nx = \"1\"\n",
         )
         .expect("one line");
-    across
-        .add(
-            "b/Cargo.toml",
-            b"[package]\nname = \"b\"\n[dependencies]\nx = \"1\"\n",
-        )
-        .expect("one line each");
+    let second = across.add(
+        "b/Cargo.toml",
+        b"[package]\nname = \"b\"\n[dependencies]\nx = \"1\"\n",
+    );
     assert_eq!(
-        across.graph(),
+        second,
         Err(Refused::TooMany {
             what: "dependency lines",
             limit: 1
+        }),
+        "the total counts, not each manifest"
+    );
+
+    let mut heavy = Workspace::new(Limits {
+        project_bytes: 40,
+        ..Limits::default()
+    });
+    heavy
+        .add("a/Cargo.toml", b"[package]\nname = \"a\"\n")
+        .expect("small");
+    let more = heavy.add(
+        "b/Cargo.toml",
+        b"[package]\nname = \"b\"\nversion = \"1.0.0\"\n",
+    );
+    assert_eq!(
+        more,
+        Err(Refused::TooMany {
+            what: "manifest bytes",
+            limit: 40
+        }),
+        "the bytes of all manifests together"
+    );
+
+    let mut wide = Workspace::new(Limits {
+        path_bytes: 10,
+        ..Limits::default()
+    });
+    let long = wide.add("aaaaaaaaaaaa/Cargo.toml", b"[package]\nname = \"a\"\n");
+    assert_eq!(
+        long,
+        Err(Refused::TooMany {
+            what: "path bytes",
+            limit: 10
         })
     );
 

@@ -11,6 +11,8 @@ use crate::text::is_plain_relative;
 pub struct Workspace {
     limits: Limits,
     raws: Vec<Raw>,
+    /// Bytes and dependency lines taken in so far: the limits count the whole project, not one manifest.
+    taken: (usize, usize),
 }
 
 fn dir_of(path: &str) -> &str {
@@ -43,6 +45,7 @@ impl Workspace {
         Self {
             limits,
             raws: Vec::new(),
+            taken: (0, 0),
         }
     }
 
@@ -52,6 +55,12 @@ impl Workspace {
     /// [`Refused`]: the path is not a plain relative one, the project has too many manifests, the bytes are too large or not a
     /// manifest, a name is not a crate name, or the package name is taken.
     pub fn add(&mut self, path: &str, bytes: &[u8]) -> Result<(), Refused> {
+        if path.len() > self.limits.path_bytes {
+            return Err(Refused::TooMany {
+                what: "path bytes",
+                limit: self.limits.path_bytes,
+            });
+        }
         if !is_plain_relative(path) {
             return Err(Refused::PathOutside {
                 path: crate::text::clean(path, self.limits.text_bytes),
@@ -68,12 +77,25 @@ impl Workspace {
                 path: path.to_owned(),
             });
         }
+        if self.taken.0.saturating_add(bytes.len()) > self.limits.project_bytes {
+            return Err(Refused::TooMany {
+                what: "manifest bytes",
+                limit: self.limits.project_bytes,
+            });
+        }
         let raw = parse(path, bytes, &self.limits)?;
+        if self.taken.1.saturating_add(raw.lines.len()) > self.limits.edges {
+            return Err(Refused::TooMany {
+                what: "dependency lines",
+                limit: self.limits.edges,
+            });
+        }
         if let Some(name) = &raw.name
             && self.raws.iter().any(|r| r.name.as_ref() == Some(name))
         {
             return Err(Refused::Duplicate { name: name.clone() });
         }
+        self.taken = (self.taken.0 + bytes.len(), self.taken.1 + raw.lines.len());
         self.raws.push(raw);
         Ok(())
     }
@@ -81,20 +103,13 @@ impl Workspace {
     /// The crates and the declared dependencies.
     ///
     /// # Errors
-    /// [`Refused`]: more dependency lines than the limit allows in all.
+    /// Never today (every limit is checked by `add`); kept as `Result` because the rustdoc reader will join more input.
     pub fn graph(&self) -> Result<CrateGraph, Refused> {
-        let total: usize = self.raws.iter().map(|r| r.lines.len()).sum();
-        if total > self.limits.edges {
-            return Err(Refused::TooMany {
-                what: "dependency lines",
-                limit: self.limits.edges,
-            });
-        }
         let root = self
             .raws
             .iter()
             .filter(|r| r.root.is_some())
-            .min_by_key(|r| r.path.matches('/').count());
+            .min_by_key(|r| (r.path.matches('/').count(), r.path.as_str()));
         let members: BTreeMap<&str, &str> = self
             .raws
             .iter()

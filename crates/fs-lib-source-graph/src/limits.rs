@@ -7,6 +7,10 @@ use std::fmt;
 pub struct Limits {
     /// Bytes of one manifest.
     pub input_bytes: usize,
+    /// Bytes of all manifests of one project together.
+    pub project_bytes: usize,
+    /// Bytes of one manifest path.
+    pub path_bytes: usize,
     /// Manifests (crates) of one project.
     pub crates: usize,
     /// Dependency lines of all manifests together.
@@ -21,6 +25,8 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             input_bytes: 1 << 20,
+            project_bytes: 64 << 20,
+            path_bytes: 1024,
             crates: 2_000,
             edges: 100_000,
             text_bytes: 256,

@@ -148,3 +148,36 @@ fn the_order_of_the_manifests_does_not_change_the_graph() {
     );
     assert_eq!(project(&[a, b]), project(&[b, a]));
 }
+
+#[test]
+fn two_workspace_roots_are_chosen_by_depth_and_path_never_by_the_order_added() {
+    let top = (
+        "Cargo.toml",
+        "[workspace]\n[workspace.package]\nversion = \"1.0.0\"\n",
+    );
+    let nested = (
+        "ex/Cargo.toml",
+        "[workspace]\n[workspace.package]\nversion = \"2.0.0\"\n",
+    );
+    let member = (
+        "m/Cargo.toml",
+        "[package]\nname = \"m\"\nversion.workspace = true\n",
+    );
+    let one = project(&[top, nested, member]);
+    let two = project(&[nested, member, top]);
+    assert_eq!(one, two);
+    assert_eq!(one.crates[0].version.as_deref(), Some("1.0.0"));
+    let tied_a = (
+        "a/Cargo.toml",
+        "[workspace]\n[workspace.package]\nversion = \"3.0.0\"\n",
+    );
+    let tied_b = (
+        "b/Cargo.toml",
+        "[workspace]\n[workspace.package]\nversion = \"4.0.0\"\n",
+    );
+    let m = (
+        "m/Cargo.toml",
+        "[package]\nname = \"m\"\nversion.workspace = true\n",
+    );
+    assert_eq!(project(&[tied_a, tied_b, m]), project(&[tied_b, tied_a, m]));
+}
