@@ -3,7 +3,7 @@
 What is left to complete this repo.
 
 - [ ] first landing: the branch `unreviewed/first-landing` is reviewed and landed
-- [ ] S1b rustdoc JSON reader: modules, types, traits, `implements` and `supertrait` edges (an impl is an edge with file and line, no kind of its own); every id resolved through the id map (an unknown id is refused with the count), spans outside the project root dropped and named, doc first lines cleaned of control and direction characters, the supported `format_version` list is data with a row for an unknown version.
+- [x] S1b rustdoc JSON reader (23.12.): `read_rustdoc(bytes, formats, limits)`: modules, structs, enums, unions, aliases, traits; ties `contains`, `implements` (file and line of the impl block; no synthetic, blanket or inherent impl) and `supertrait`; every id resolved through the file's own maps (unknown ids counted and refused), span paths that are not plain and relative dropped and named, doc first lines cleaned and cut, the supported `format_version` list is data. Real fixture: format 61 from rustc 1.99.1. Left: `use` re-exports, associated items, generics.
 - [ ] `Cargo.lock` reader: resolved versions for the crates only depended on.
 - [ ] mutation run on `text.rs` and `workspace.rs` (path join, name check).
 - [ ] `deny.toml` for the dependency tree (`toml`).

@@ -9,6 +9,12 @@ pub struct Limits {
     pub input_bytes: usize,
     /// Bytes of all manifests of one project together.
     pub project_bytes: usize,
+    /// Bytes of one rustdoc JSON file.
+    pub rustdoc_bytes: usize,
+    /// Items of one rustdoc JSON file.
+    pub items: usize,
+    /// Nesting of modules.
+    pub depth: usize,
     /// Bytes of one manifest path.
     pub path_bytes: usize,
     /// Manifests (crates) of one project.
@@ -26,6 +32,9 @@ impl Default for Limits {
         Self {
             input_bytes: 1 << 20,
             project_bytes: 64 << 20,
+            rustdoc_bytes: 64 << 20,
+            items: 500_000,
+            depth: 128,
             path_bytes: 1024,
             crates: 2_000,
             edges: 100_000,
@@ -53,6 +62,12 @@ pub enum Refused {
     BadName { path: String },
     /// Two manifests claim the same package name.
     Duplicate { name: String },
+    /// The bytes are not rustdoc JSON this crate can read (text of the parser, cleaned).
+    NotRustdoc { reason: String },
+    /// A rustdoc `format_version` that is not in the supported list (the list is data).
+    UnsupportedFormat { found: u32 },
+    /// Items that point at an id the file does not hold; nothing is guessed.
+    UnknownIds { count: usize },
     /// A second manifest at a path that is already taken.
     DuplicatePath { path: String },
     /// A manifest handed in under a path with a dot segment or an absolute root (`..`, `/etc`): not a path of the project.
@@ -69,6 +84,13 @@ impl fmt::Display for Refused {
             Self::NotAManifest { path, reason } => write!(to, "{path}: not a manifest: {reason}"),
             Self::BadName { path } => write!(to, "{path}: the package name is not a crate name"),
             Self::Duplicate { name } => write!(to, "two manifests name the package {name}"),
+            Self::NotRustdoc { reason } => write!(to, "not rustdoc JSON: {reason}"),
+            Self::UnsupportedFormat { found } => {
+                write!(to, "rustdoc format version {found} is not supported")
+            }
+            Self::UnknownIds { count } => {
+                write!(to, "{count} reference(s) to an id the file does not hold")
+            }
             Self::DuplicatePath { path } => {
                 write!(to, "{path}: a manifest was already handed in at this path")
             }

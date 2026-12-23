@@ -19,11 +19,15 @@
 //! ```
 
 mod graph;
+mod item;
 mod limits;
 mod manifest;
+mod rustdoc;
 mod text;
 mod workspace;
 
 pub use graph::{Class, CrateGraph, CrateNode, DependsOn, Source};
+pub use item::{Dropped, EdgeKind, ItemEdge, ItemGraph, ItemKind, ItemNode};
 pub use limits::{Limits, Refused};
+pub use rustdoc::read_rustdoc;
 pub use workspace::Workspace;
