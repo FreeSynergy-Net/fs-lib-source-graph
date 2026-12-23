@@ -1,9 +1,10 @@
 //! Pattern: Anti-Corruption Layer – the rustdoc JSON as far as this crate reads it; every other field is skipped unread.
 
-use std::collections::HashMap;
+use std::fmt;
+use std::marker::PhantomData;
 
-use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde::de::{IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 
 #[derive(Deserialize)]
 pub(super) struct Head {
@@ -13,9 +14,39 @@ pub(super) struct Head {
 #[derive(Deserialize)]
 pub(super) struct Doc {
     pub root: u32,
-    pub index: HashMap<String, Item>,
-    #[serde(default)]
-    pub paths: HashMap<String, Summary>,
+    pub index: Pairs<Item>,
+    #[serde(default = "Pairs::none")]
+    pub paths: Pairs<Summary>,
+}
+
+/// A JSON object kept as its pairs, in file order: a repeated key is NOT merged here (a map would let the last one win, and
+/// which one that is must never depend on a hash order); the reader refuses it.
+pub(super) struct Pairs<T>(pub Vec<(String, T)>);
+
+impl<T> Pairs<T> {
+    fn none() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Pairs<T> {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Collect<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Collect<T> {
+            type Value = Pairs<T>;
+            fn expecting(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+                to.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Pairs<T>, A::Error> {
+                let mut pairs = Vec::new();
+                while let Some(pair) = map.next_entry::<String, T>()? {
+                    pairs.push(pair);
+                }
+                Ok(Pairs(pairs))
+            }
+        }
+        from.deserialize_map(Collect(PhantomData))
+    }
 }
 
 /// An item of another crate: only its path is known.
