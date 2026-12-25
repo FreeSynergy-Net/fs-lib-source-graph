@@ -11,6 +11,10 @@ pub struct Limits {
     pub project_bytes: usize,
     /// Bytes of one rustdoc JSON file.
     pub rustdoc_bytes: usize,
+    /// Bytes of the `Cargo.lock`.
+    pub lock_bytes: usize,
+    /// `[[package]]` entries of the `Cargo.lock`.
+    pub lock_packages: usize,
     /// Items of one rustdoc JSON file.
     pub items: usize,
     /// Nesting of modules.
@@ -35,6 +39,8 @@ impl Default for Limits {
             input_bytes: 1 << 20,
             project_bytes: 64 << 20,
             rustdoc_bytes: 64 << 20,
+            lock_bytes: 16 << 20,
+            lock_packages: 50_000,
             items: 500_000,
             depth: 128,
             path_bytes: 1024,
@@ -65,6 +71,8 @@ pub enum Refused {
     BadName { path: String },
     /// Two manifests claim the same package name.
     Duplicate { name: String },
+    /// The bytes are not a `Cargo.lock` this crate can read (text of the parser, cleaned).
+    NotALock { path: String, reason: String },
     /// The bytes are not rustdoc JSON this crate can read (text of the parser, cleaned).
     NotRustdoc { reason: String },
     /// A rustdoc `format_version` that is not in the supported list (the list is data).
@@ -87,6 +95,7 @@ impl fmt::Display for Refused {
             Self::NotAManifest { path, reason } => write!(to, "{path}: not a manifest: {reason}"),
             Self::BadName { path } => write!(to, "{path}: the package name is not a crate name"),
             Self::Duplicate { name } => write!(to, "two manifests name the package {name}"),
+            Self::NotALock { path, reason } => write!(to, "{path}: not a lock file: {reason}"),
             Self::NotRustdoc { reason } => write!(to, "not rustdoc JSON: {reason}"),
             Self::UnsupportedFormat { found } => {
                 write!(to, "rustdoc format version {found} is not supported")

@@ -38,6 +38,9 @@ pub struct CrateNode {
     pub kinds: Vec<String>,
     /// The names of the declared features.
     pub features: Vec<String>,
+    /// The versions the lock file resolved for this package name, each once, sorted as text (empty without a lock, or when the
+    /// lock does not name it). Several versions stay several: which one a crate uses is cargo's resolution, not read here.
+    pub locked: Vec<String>,
     /// `true` for a crate whose manifest was handed in.
     pub member: bool,
     /// The manifest path as it was handed in (`None` for a crate that is only depended on).

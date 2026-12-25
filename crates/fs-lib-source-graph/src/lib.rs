@@ -21,6 +21,7 @@
 mod graph;
 mod item;
 mod limits;
+mod lock;
 mod manifest;
 mod rustdoc;
 mod text;

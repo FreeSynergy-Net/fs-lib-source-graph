@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::graph::{CrateGraph, CrateNode, DependsOn, Source};
 use crate::limits::{Limits, Refused};
+use crate::lock::{self, Locked};
 use crate::manifest::{Line, Raw, Spec, parse};
 use crate::text::is_plain_relative;
 
@@ -11,6 +12,8 @@ use crate::text::is_plain_relative;
 pub struct Workspace {
     limits: Limits,
     raws: Vec<Raw>,
+    locked: Locked,
+    lock_taken: bool,
     /// Bytes and dependency lines taken in so far: the limits count the whole project, not one manifest.
     taken: (usize, usize),
 }
@@ -45,6 +48,8 @@ impl Workspace {
         Self {
             limits,
             raws: Vec::new(),
+            locked: Locked::new(),
+            lock_taken: false,
             taken: (0, 0),
         }
     }
@@ -100,6 +105,34 @@ impl Workspace {
         Ok(())
     }
 
+    /// Add the bytes of the project's `Cargo.lock` (once; a second one replaces nothing and is refused). It only fills
+    /// [`CrateNode::locked`]; it adds no crate and no edge, and its bytes count toward the project size.
+    ///
+    /// # Errors
+    /// [`Refused`]: a lock file was already handed in, the project is over its byte limit, or the bytes are not a lock file.
+    pub fn add_lock(&mut self, path: &str, bytes: &[u8]) -> Result<(), Refused> {
+        if !is_plain_relative(path) {
+            return Err(Refused::PathOutside {
+                path: crate::text::clean(path, self.limits.text_bytes),
+            });
+        }
+        if self.lock_taken {
+            return Err(Refused::DuplicatePath {
+                path: crate::text::clean(path, self.limits.text_bytes),
+            });
+        }
+        if self.taken.0.saturating_add(bytes.len()) > self.limits.project_bytes {
+            return Err(Refused::TooMany {
+                what: "manifest bytes",
+                limit: self.limits.project_bytes,
+            });
+        }
+        self.locked = lock::parse(path, bytes, &self.limits)?;
+        self.lock_taken = true;
+        self.taken.0 += bytes.len();
+        Ok(())
+    }
+
     /// The crates and the declared dependencies.
     ///
     /// # Errors
@@ -129,6 +162,9 @@ impl Workspace {
         });
 
         let mut crates: Vec<CrateNode> = self.raws.iter().filter_map(|r| node(r, root)).collect();
+        for c in &mut crates {
+            c.locked = self.locked.get(&c.name).cloned().unwrap_or_default();
+        }
         crates.sort_by(|a, b| a.name.cmp(&b.name));
         let known: BTreeSet<String> = crates.iter().map(|c| c.name.clone()).collect();
         let outside: BTreeSet<&String> = edges
@@ -142,6 +178,7 @@ impl Workspace {
             edition: None,
             kinds: Vec::new(),
             features: Vec::new(),
+            locked: self.locked.get(name.as_str()).cloned().unwrap_or_default(),
             member: false,
             manifest: None,
         }));
@@ -165,6 +202,7 @@ fn node(raw: &Raw, root: Option<&Raw>) -> Option<CrateNode> {
         }),
         kinds: raw.kinds.clone(),
         features: raw.features.clone(),
+        locked: Vec::new(),
         member: true,
         manifest: Some(raw.path.clone()),
     })
